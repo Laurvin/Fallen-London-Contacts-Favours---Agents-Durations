@@ -9,7 +9,7 @@ All the information is shown either at the side of the page (below the Travel bu
 
 The Favours will update as you play, you should see them go up and down as you gain/spend them.
 
-The Agents info is only taken directly from the game on page load and when you go to the Agents tab. The decrease of their mission duration is done programmatically. Any time you click a Go button it will decrease the mission duration with the cost of the button (0, 1, 2, 5, etc.). If you click a button right as your candle gains an action, this might cause a discrepancy. With this slight chance of drift, if you want to be absolutely sure not to miss the arrival of an Agent, check their tab when their arrival is getting close to zero.
+The Agents info is only taken directly from the game on page load and when you go to the Agents tab. The decrease of their mission duration is done programmatically. Any time you click a Go button it will decrease the mission duration with the cost of the button (0, 1, 2, 5, etc.). If you click a button right as your candle gains an action, this might cause a discrepancy, it will likely be off by one. Also note it only works after the data has been loaded (the icons show up). With this slight chance of drift (very slight, in weeks of testing I haven't had any yet), if you want to be absolutely sure not to miss the arrival of an Agent, check their tab when their arrival is getting close to zero.
 
 When you change your Mantlepiece or Scrapbook item, the script won't update to it automatically; you'll need to reload.
 
