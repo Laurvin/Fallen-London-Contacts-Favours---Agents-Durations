@@ -3,7 +3,7 @@
 // @namespace Fallen London - Contacts Favours
 // @author Laurvin
 // @description Shows the Favours and Agents duration to the right or top of the page. Data is read passively from the game's own API calls; click anywhere in the area to force a manual refresh, to relocate use the Tampermonkey menu.
-// @version 7.3
+// @version 7.5
 // @icon http://i.imgur.com/XYzKXzK.png
 // @downloadURL https://github.com/Laurvin/Fallen-London-Contacts-Favours/raw/master/Fallen_London_Contacts_Favours.user.js
 // @updateURL https://github.com/Laurvin/Fallen-London-Contacts-Favours/raw/master/Fallen_London_Contacts_Favours.user.js
@@ -26,6 +26,22 @@ var FactionIcon = {
     'Favours: Criminals': 'manacles', 'Favours: The Docks': 'ship', 'Favours: Tomb-Colonies': 'bandagedman', 'Favours: Rubbery Men': 'rubberyman', 'Favours: Urchins': 'urchin', 'Favours: Hell': 'devil', 'Favours: Constables': 'constablebadge', 'Favours: The Great Game': 'pawn', 'Favours: The Church': 'clergy', 'Favours: Bohemians': 'bohogirl1', 'Favours: Revolutionaries': 'flames', 'Favours: Society': 'salon2'
 };
 
+// Deliveries tracker. Icon values are file names without the 'small.png'
+// suffix. The placeholder is shown if an icon fails to load.
+var DELIVERY_PLACEHOLDER = 'question';
+var DeliveryIcons = {
+    sister: { duchess: 'duchess', queen: 'crownmotr', priestess: 'poisonprincess', adoratrice: 'adoratrician' },
+    item: { 1: 'enigma', 2: 'scaryeye', 3: 'pen_iron', 4: 'whispered_secret_TC' },
+    complication: { 1: 'sneaky', 2: 'forgottenquarter2', 3: 'university', 4: 'jungle' }
+};
+var DeliverySisterNames = { duchess: 'The Duchess', queen: 'The Queen of Roses', priestess: 'The Poisoned Priestess', adoratrice: 'The Adoratrice' };
+// Sisterly Bequest level: who the gift is being delivered to.
+var DeliverySisterByBequest = { 1: 'duchess', 2: 'queen', 3: 'priestess', 4: 'adoratrice' };
+// Sisterly Request level 1-4: the gift to deliver (10, 20, 30, 40 once delivered).
+var DeliveryItemNames = { 1: 'Searing Enigma', 2: 'Night-Whisper', 3: 'Captivating Ballad', 4: 'Mortification of a Great Power' };
+// A Complication in Delivery level: the quest that has to be completed.
+var DeliveryComplicationNames = { 1: 'Heist', 2: 'Forgotten Quarter Expedition', 3: 'Laboratory Research', 4: 'Parabolan Hunt' };
+
 // All displayed data lives here. It is filled by intercepting the game's own
 // API responses; the direct fetch functions below are only used as a fallback
 // and for manual refreshes.
@@ -37,7 +53,9 @@ var FLData = {
     scrapbook: null,
     agents: null,
     lastActions: null,
-    branchCosts: {}
+    branchCosts: {},
+    delivery: { requests: {}, bequest: 0, complication: 0 },
+    iconFixes: {}
 };
 
 function resetFavours() {
@@ -181,7 +199,126 @@ function onMyselfData(MySelfData, source) {
         FLData.lastActions = MySelfData.character.actions;
     }
 
+    readDeliveriesFromMyself(MySelfData);
+
     FLData.favoursSeen = true;
+    RenderFavours();
+}
+
+function deliverySisterFromName(name) {
+    var match = /^Sisterly Request from (?:the )?(.+)$/i.exec(name || '');
+    if (!match) return null;
+    var who = match[1].toLowerCase();
+    var keys = Object.keys(DeliverySisterNames);
+    for (var i = 0; i < keys.length; i++) {
+        if (who.indexOf(keys[i]) !== -1) return keys[i];
+    }
+    return null;
+}
+
+// Stores a delivery-related quality level (0 means the quality is gone).
+// Returns true if the name was one of the delivery qualities.
+function setDeliveryQuality(name, level) {
+    var sister = deliverySisterFromName(name);
+    if (sister) {
+        if (level > 0) {
+            FLData.delivery.requests[sister] = level;
+        } else {
+            delete FLData.delivery.requests[sister];
+        }
+        return true;
+    }
+    var lowerName = (name || '').toLowerCase();
+    if (lowerName === 'sisterly bequest') {
+        FLData.delivery.bequest = level;
+        return true;
+    }
+    if (lowerName === 'a complication in delivery') {
+        FLData.delivery.complication = level;
+        return true;
+    }
+    return false;
+}
+
+// Full snapshot from the character data: scans every possession category.
+function readDeliveriesFromMyself(MySelfData) {
+    FLData.delivery = { requests: {}, bequest: 0, complication: 0 };
+    var found = [];
+    MySelfData.possessions.forEach(function(category) {
+        (category.possessions || []).forEach(function(possession) {
+            var level = (typeof possession.level === 'number') ? possession.level : 0;
+            if (setDeliveryQuality(possession.name, level)) {
+                found.push(possession.name + ' = ' + level + ' (icon: ' + possession.image + ')');
+            }
+        });
+    });
+    console.log(found.length ? 'FLCF: delivery qualities in character data: ' + found.join('; ') : 'FLCF: no delivery qualities in character data');
+}
+
+// Branch outcome message: either a possession with its new level, or the
+// "Your 'X' Quality has gone!" text for a removed quality.
+function applyDeliveryMessage(message) {
+    var name = null;
+    var level = null;
+    var possession = message.possession;
+    if (possession && possession.name) {
+        name = possession.name;
+        level = (typeof possession.level === 'number') ? possession.level : null;
+    }
+    var text = String(message.message || '').replace(/<[^>]*>/g, '');
+    var gone = /Your\s+['\u2018\u2019"\u201c\u201d](.+?)['\u2018\u2019"\u201c\u201d]\s+Quality has gone/i.exec(text);
+    if (gone) {
+        name = gone[1];
+        level = 0;
+    }
+    if (name === null || level === null) return false;
+    var matched = setDeliveryQuality(name, level);
+    if (matched) {
+        console.log('FLCF: delivery quality update: ' + name + ' = ' + level + ' (' + (message.type || '?') + ', ' + (message.changeType || '?') + ')');
+    }
+    return matched;
+}
+
+// Works out which delivery icons to show for the current state.
+function getDeliveryIcons() {
+    var d = FLData.delivery;
+    var sisters = Object.keys(d.requests);
+    var icons = [];
+    if (!sisters.length) return icons;
+    var sister = sisters[0];
+    var level = d.requests[sister];
+    if (level >= 1 && level <= 4) {
+        var recipient = DeliverySisterByBequest[d.bequest];
+        if (recipient) {
+            icons.push({ icon: DeliveryIcons.sister[recipient], title: 'Deliver to ' + DeliverySisterNames[recipient] });
+        }
+        icons.push({ icon: DeliveryIcons.item[level], title: 'Deliver: ' + DeliveryItemNames[level] });
+    } else if (level >= 10 && level <= 40) {
+        if (d.complication > 0) {
+            icons.push({ icon: DeliveryIcons.complication[d.complication] || DELIVERY_PLACEHOLDER, title: 'Complication: ' + (DeliveryComplicationNames[d.complication] || d.complication) });
+        } else {
+            icons.push({ icon: DeliveryIcons.sister[sister], title: 'Return to ' + DeliverySisterNames[sister] + ' for your reward' });
+        }
+    }
+    return icons;
+}
+
+// An icon that fails to load is retried once in lowercase, then replaced by
+// the placeholder. The fix is remembered so it is not requested again.
+function onDeliveryIconError(img) {
+    var configured = img.getAttribute('data-icon');
+    if (!configured) return;
+    var used = FLData.iconFixes[configured] || configured;
+    var lower = configured.toLowerCase();
+    if (used === configured && lower !== configured) {
+        FLData.iconFixes[configured] = lower;
+        console.log('FLCF: icon "' + configured + '" not found, retrying as "' + lower + '"');
+    } else if (used !== DELIVERY_PLACEHOLDER) {
+        FLData.iconFixes[configured] = DELIVERY_PLACEHOLDER;
+        console.log('FLCF: icon "' + used + '" not found, using the placeholder instead');
+    } else {
+        return;
+    }
     RenderFavours();
 }
 
@@ -240,6 +377,7 @@ function onBranchData(data, requestBody) {
 
     var changed = false;
     data.messages.forEach(function(message) {
+        if (applyDeliveryMessage(message)) changed = true;
         var p = message.possession;
         if (!p) return;
         if (p.name in FLData.favours) {
@@ -417,6 +555,7 @@ function RenderFavours() {
 
     var divLoc = GM_getValue("divLocation", 'right');
     var agentsNewLine = GM_getValue("agentsNewLine", 'No');
+    var deliveriesNewLine = GM_getValue("deliveriesNewLine", 'No');
 
     var CreatedHTML = "";
     $.each(FLData.favours, function(faction, amount) {
@@ -434,6 +573,15 @@ function RenderFavours() {
     if (FLData.scrapbook) {
         CreatedHTML += '<div class="item"><img height="20" width="20" border="0" src="https://images.fallenlondon.com/icons/' + FLData.scrapbook.image + 'small.png" />&nbsp;' + FLData.scrapbook.effectiveLevel + '</div>';
     }
+
+    getDeliveryIcons().forEach(function(entry, index) {
+        var extraStyle = "";
+        if (index === 0 && divLoc === 'right' && deliveriesNewLine === 'Yes') {
+            extraStyle = ' style="grid-column: 1;"';
+        }
+        var used = FLData.iconFixes[entry.icon] || entry.icon;
+        CreatedHTML += '<div class="item"' + extraStyle + '><img class="flcf-delivery" data-icon="' + entry.icon + '" height="20" width="20" border="0" title="' + entry.title + '" src="https://images.fallenlondon.com/icons/' + used + 'small.png" /></div>';
+    });
 
     if (FLData.agents) {
         var firstAgent = true;
@@ -456,6 +604,9 @@ function RenderFavours() {
     }
 
     $("#FLCF").html(CreatedHTML);
+    $('#FLCF img.flcf-delivery').on('error', function() {
+        onDeliveryIconError(this);
+    });
 }
 
 function updateFavours(divLocation) {
@@ -478,6 +629,10 @@ $(document).ready(function() {
     const DEFAULT_AGENTS = 'No';
     const ALT_AGENTS = { 'No': 'Yes', 'Yes': 'No' };
     let currentAgents = GM_getValue(KEY_AGENTS, DEFAULT_AGENTS);
+
+    const KEY_DELIVERIES = 'deliveriesNewLine';
+    const DEFAULT_DELIVERIES = 'No';
+    let currentDeliveries = GM_getValue(KEY_DELIVERIES, DEFAULT_DELIVERIES);
 
     updateFavours(current);
 
@@ -514,6 +669,12 @@ $(document).ready(function() {
     GM_registerMenuCommand(`Agents on their own line when displayed on right: ${currentAgents} (toggle)`, async () => {
         currentAgents = ALT_AGENTS[currentAgents];
         await GM_setValue(KEY_AGENTS, currentAgents);
+        RenderFavours();
+    });
+
+    GM_registerMenuCommand(`Deliveries on their own line when displayed on right: ${currentDeliveries} (toggle)`, async () => {
+        currentDeliveries = ALT_AGENTS[currentDeliveries];
+        await GM_setValue(KEY_DELIVERIES, currentDeliveries);
         RenderFavours();
     });
 
