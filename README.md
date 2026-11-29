@@ -3,11 +3,11 @@ This userscript shows how many Favours you have for each Faction and will also s
 
 It also shows the mission duration (how many actions till they return) of any of Agents you might have. Use the Tampermonkey/Violentmonkey menu to have the Agent(s) show up on their own line or not.
 
-I also shows icons for the Sisterly Deliveries: gifts between the Duchess in The Shuttered Palace, the Roseate Queen in Far Arbor, the Poisoned Priestess in Jericho Locks and the Obstinate Adoratrice in the Parabolan Base-Camp. It shows which sister to deliver to and what to deliver, afterwards it shows the Complication; which of the four locations to get the gift to return, once you have done that it shows what sister to return to. Hovering over those icons shows the names.
+It also shows icons for the Sisterly Deliveries: gifts between the Duchess in The Shuttered Palace, the Roseate Queen in Far Arbor, the Poisoned Priestess in Jericho Locks and the Obstinate Adoratrice in the Parabolan Base-Camp. It shows which sister to deliver to and what to deliver, afterwards it shows the Complication; which of the four locations to get the gift to return, once you have done that it shows what sister to return to. Hovering over those icons shows the names.
 
 All the information is shown either at the side of the page (below the Travel button) or at the top of the page (in place of the Fallen London logo). Use the Tampermonkey/Violentmonkey menu to select which of the two locations to use.
 
-![Screenshot](https://github.com/Laurvin/Fallen-London-Contacts-Favours---Agents-Durations/blob/master/Screenshot%207.0.png)
+![Screenshot](https://github.com/Laurvin/Fallen-London-Contacts-Favours---Agents-Durations/blob/master/Screenshot%207.5.png)
 
 The Favours will update as you play, you should see them go up and down as you gain/spend them.
 
